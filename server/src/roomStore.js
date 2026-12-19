@@ -17,6 +17,7 @@ class RoomStore {
     this.rooms = new Map();
     this.maxRooms = options.maxRooms || Number(process.env.MAX_ROOMS) || 5000;
     this.roomTtlMs = options.roomTtlMs || 10 * 60 * 1000; // 10 minutes
+    this.onExpire = typeof options.onExpire === 'function' ? options.onExpire : null;
 
     this.sweeperInterval = setInterval(() => this.sweepExpired(), 60 * 1000);
     if (this.sweeperInterval.unref) this.sweeperInterval.unref();
@@ -105,6 +106,9 @@ class RoomStore {
     for (const [roomId, room] of this.rooms.entries()) {
       if (now >= room.expiresAt) {
         this.rooms.delete(roomId);
+        if (this.onExpire) {
+          this.onExpire(room);
+        }
       }
     }
   }

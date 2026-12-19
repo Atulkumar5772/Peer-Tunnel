@@ -1,5 +1,9 @@
 /**
  * PeerTunnel: Sender & Receiver P2P Controller
+ * - Zero-OOM 64 KB chunked streaming + incremental StreamingSha256
+ * - Direct-to-disk streaming via File System Access API (with Blob fallback)
+ * - ICE candidate queueing (prevents InvalidStateError before remoteDescription)
+ * - Safe JSON.parse, ws.onclose handling, and clean peer reconnect teardown
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -52,6 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let activePc = null;
   let activeDc = null;
   let transferCancelled = false;
+  let transferCompleted = false;
 
   function showError(title, msg) {
     errorTitle.textContent = title;
@@ -68,8 +73,15 @@ document.addEventListener("DOMContentLoaded", () => {
     el.className = mode ? `status-tag ${mode}` : 'status-tag';
   }
 
-  function cleanupConnections() {
-    transferCancelled = true;
+  function safeJsonParse(raw) {
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function closePeerConnection() {
     if (activeDc) {
       try { activeDc.close(); } catch (_) {}
       activeDc = null;
@@ -78,6 +90,11 @@ document.addEventListener("DOMContentLoaded", () => {
       try { activePc.close(); } catch (_) {}
       activePc = null;
     }
+  }
+
+  function cleanupConnections() {
+    transferCancelled = true;
+    closePeerConnection();
     if (activeWs) {
       try { activeWs.close(); } catch (_) {}
       activeWs = null;
@@ -87,6 +104,15 @@ document.addEventListener("DOMContentLoaded", () => {
   function getWsUrl() {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
+  }
+
+  async function flushIceCandidates(pc, queue) {
+    while (queue.length > 0) {
+      const cand = queue.shift();
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch (_) {}
+    }
   }
 
   if (!PeerCrypto.isSupported()) {
@@ -109,8 +135,8 @@ document.addEventListener("DOMContentLoaded", () => {
     receiverView.classList.remove("hidden");
 
     if (!UUID_V4_REGEX.test(roomId) || !PeerCrypto.isValidKey(hashKey)) {
-      setStatus(rStatusTag, "Invalid or incomplete tunnel link", "is-error");
-      showError("Invalid Tunnel Link:", "The room ID or #decryption-key is missing or corrupted.");
+      setStatus(rStatusTag, "Invalid or incomplete link", "is-error");
+      showError("Invalid Link:", "The room ID or #decryption-key is missing or corrupted.");
       return;
     }
 
@@ -181,9 +207,11 @@ document.addEventListener("DOMContentLoaded", () => {
     hideError();
     cleanupConnections();
     transferCancelled = false;
+    transferCompleted = false;
 
-    sFileName.textContent = file.name;
-    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Preparing SHA-256...`;
+    const cleanName = PeerRTC.sanitizeFilename(file.name);
+    sFileName.textContent = cleanName;
+    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Streamed AES-GCM-256 + SHA-256`;
     sProgressFill.style.width = '0%';
     sBytes.textContent = `0 B / ${PeerRTC.formatBytes(file.size)}`;
     sPct.textContent = '0%';
@@ -205,25 +233,23 @@ document.addEventListener("DOMContentLoaded", () => {
     const { keyObj, keyBase64Url } = await PeerCrypto.generateKey();
     const sessionPrefix = PeerCrypto.generateSessionPrefix();
     const totalChunks = Math.max(1, Math.ceil(file.size / PeerRTC.CHUNK_SIZE));
-
-    // Compute file SHA-256 for integrity proof
-    const fileBuf = await file.arrayBuffer();
-    const fileSha256 = await PeerCrypto.sha256Hex(fileBuf);
-    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • SHA-256: ${fileSha256.slice(0, 12)}...`;
+    const iceConfig = await PeerRTC.fetchIceConfig();
 
     const ws = new WebSocket(getWsUrl());
     activeWs = ws;
+    let senderPendingCandidates = [];
 
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: 'create_room' }));
     };
 
     ws.onmessage = async (event) => {
-      const msg = JSON.parse(event.data);
+      const msg = safeJsonParse(event.data);
+      if (!msg || typeof msg.type !== 'string') return;
 
       if (msg.type === 'error') {
-        showError("Signaling Error:", msg.message);
-        setStatus(sStatusTag, msg.code, "is-error");
+        showError("Connection Error:", msg.message || msg.code);
+        setStatus(sStatusTag, msg.code || "ERROR", "is-error");
         return;
       }
 
@@ -235,34 +261,55 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (msg.type === 'peer_joined') {
+        // Close any previous WebRTC connection cleanly on receiver reconnect
+        closePeerConnection();
+        transferCancelled = false;
+        senderPendingCandidates = [];
+        sTunnelWire.classList.remove("is-live");
         sStepShare.className = "step-item done";
         sStepTransfer.className = "step-item active";
         setStatus(sStatusTag, "Receiver joined! Connecting directly...");
-        await initSenderWebRTC(ws, file, keyObj, sessionPrefix, totalChunks, fileSha256);
+        await initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks, senderPendingCandidates);
         return;
       }
 
       if (msg.type === 'peer_left') {
-        setStatus(sStatusTag, "Peer disconnected", "is-error");
+        sTunnelWire.classList.remove("is-live");
+        if (!transferCompleted) {
+          transferCancelled = true;
+          closePeerConnection();
+          setStatus(sStatusTag, "Receiver disconnected", "is-error");
+        }
         return;
       }
 
       if (msg.type === 'signal' && activePc) {
-        if (msg.signalType === 'answer') {
+        if (msg.signalType === 'answer' && msg.data) {
           await activePc.setRemoteDescription(new RTCSessionDescription(msg.data));
+          await flushIceCandidates(activePc, senderPendingCandidates);
         } else if (msg.signalType === 'candidate' && msg.data) {
-          await activePc.addIceCandidate(new RTCIceCandidate(msg.data));
+          if (activePc.remoteDescription) {
+            try { await activePc.addIceCandidate(new RTCIceCandidate(msg.data)); } catch (_) {}
+          } else {
+            senderPendingCandidates.push(msg.data);
+          }
         }
       }
     };
 
     ws.onerror = () => {
-      setStatus(sStatusTag, "Signaling connection failed", "is-error");
+      setStatus(sStatusTag, "Connection error", "is-error");
+    };
+
+    ws.onclose = () => {
+      if (!transferCompleted && activeWs === ws) {
+        setStatus(sStatusTag, "Signaling disconnected", "is-error");
+      }
     };
   }
 
-  async function initSenderWebRTC(ws, file, keyObj, sessionPrefix, totalChunks, fileSha256) {
-    const pc = new RTCPeerConnection(PeerRTC.ICE_CONFIG);
+  async function initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks, pendingCandidates) {
+    const pc = new RTCPeerConnection(iceConfig);
     activePc = pc;
 
     const dc = pc.createDataChannel("peertunnel", { ordered: true });
@@ -278,8 +325,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === 'failed') {
-        setStatus(sStatusTag, "P2P NAT traversal failed", "is-error");
-        showError("P2P Connection Failed:", "Strict symmetric NAT/firewall blocked direct P2P.");
+        sTunnelWire.classList.remove("is-live");
+        setStatus(sStatusTag, "Direct P2P blocked by firewall/NAT", "is-error");
+        showError("P2P Connection Failed:", "Strict NAT or firewall blocked direct peer connection. Configure a TURN server if behind corporate/CGNAT.");
       }
     };
 
@@ -288,7 +336,7 @@ document.addEventListener("DOMContentLoaded", () => {
       setStatus(sStatusTag, "Direct P2P ready! Waiting for receiver to accept...", "is-connected");
       dc.send(JSON.stringify({
         type: 'meta',
-        name: file.name,
+        name: cleanName,
         size: file.size,
         mime: file.type || 'application/octet-stream',
         totalChunks,
@@ -298,11 +346,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     dc.onmessage = async (event) => {
       if (typeof event.data !== 'string') return;
-      const ctrl = JSON.parse(event.data);
+      const ctrl = safeJsonParse(event.data);
+      if (!ctrl) return;
 
       if (ctrl.type === 'ready') {
-        await streamEncryptedFile(dc, file, keyObj, sessionPrefix, totalChunks, fileSha256);
+        await streamEncryptedFile(dc, file, keyObj, sessionPrefix);
       } else if (ctrl.type === 'verified') {
+        transferCompleted = true;
         sStepTransfer.className = "step-item done";
         setStatus(sStatusTag, "Transfer Verified & Complete", "is-connected");
         sCompleteAlert.classList.remove("hidden");
@@ -311,19 +361,44 @@ document.addEventListener("DOMContentLoaded", () => {
         btnSenderCancel.textContent = "📤 Send Another File";
       } else if (ctrl.type === 'cancel') {
         transferCancelled = true;
+        sTunnelWire.classList.remove("is-live");
         setStatus(sStatusTag, "Receiver cancelled transfer", "is-error");
       }
     };
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    ws.send(JSON.stringify({ type: 'signal', signalType: 'offer', data: offer }));
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'signal', signalType: 'offer', data: offer }));
+    }
   }
 
-  async function streamEncryptedFile(dc, file, keyObj, sessionPrefix, totalChunks, fileSha256) {
+  function waitForChannelDrain(dc) {
+    return new Promise((resolve) => {
+      if (dc.readyState !== 'open' || transferCancelled || dc.bufferedAmount <= PeerRTC.LOW_BUFFERED) {
+        resolve();
+        return;
+      }
+      const cleanup = () => {
+        dc.removeEventListener('bufferedamountlow', onDone);
+        dc.removeEventListener('close', onDone);
+        dc.removeEventListener('error', onDone);
+      };
+      const onDone = () => {
+        cleanup();
+        resolve();
+      };
+      dc.addEventListener('bufferedamountlow', onDone);
+      dc.addEventListener('close', onDone);
+      dc.addEventListener('error', onDone);
+    });
+  }
+
+  async function streamEncryptedFile(dc, file, keyObj, sessionPrefix) {
     setStatus(sStatusTag, "Encrypting & sending directly...", "is-connected");
     sProgressWrap.classList.remove("hidden");
 
+    const hasher = new PeerCrypto.StreamingSha256();
     const startTime = Date.now();
     let offset = 0;
     let chunkIndex = 0;
@@ -331,19 +406,15 @@ document.addEventListener("DOMContentLoaded", () => {
     while (offset < file.size || (file.size === 0 && chunkIndex === 0)) {
       if (transferCancelled || dc.readyState !== 'open') return;
 
-      // Backpressure control: pause if WebRTC send buffer exceeds 256 KB
       if (dc.bufferedAmount >= PeerRTC.MAX_BUFFERED) {
-        await new Promise((resolve) => {
-          const onLow = () => {
-            dc.removeEventListener('bufferedamountlow', onLow);
-            resolve();
-          };
-          dc.addEventListener('bufferedamountlow', onLow);
-        });
+        await waitForChannelDrain(dc);
+        if (transferCancelled || dc.readyState !== 'open') return;
       }
 
       const slice = file.slice(offset, offset + PeerRTC.CHUNK_SIZE);
       const plainBuf = await slice.arrayBuffer();
+      hasher.update(new Uint8Array(plainBuf));
+
       const encBuf = await PeerCrypto.encryptChunk(keyObj, sessionPrefix, chunkIndex, plainBuf);
       const frame = PeerRTC.packFrame(chunkIndex, encBuf);
       dc.send(frame);
@@ -365,7 +436,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (file.size === 0) break;
     }
 
-    dc.send(JSON.stringify({ type: 'complete', sha256: fileSha256 }));
+    const fileSha256 = hasher.digestHex();
+    if (dc.readyState === 'open') {
+      dc.send(JSON.stringify({ type: 'complete', sha256: fileSha256 }));
+    }
   }
 
   // ==================== RECEIVER WORKFLOW ====================
@@ -379,15 +453,25 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const iceConfig = await PeerRTC.fetchIceConfig();
     const ws = new WebSocket(getWsUrl());
     activeWs = ws;
 
-    const pc = new RTCPeerConnection(PeerRTC.ICE_CONFIG);
+    const pc = new RTCPeerConnection(iceConfig);
     activePc = pc;
+    const pendingCandidates = [];
 
     pc.onicecandidate = (e) => {
       if (e.candidate && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'signal', signalType: 'candidate', data: e.candidate }));
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed') {
+        rTunnelWire.classList.remove("is-live");
+        setStatus(rStatusTag, "Direct P2P blocked by firewall/NAT", "is-error");
+        showError("P2P Connection Failed:", "Strict NAT or firewall blocked direct peer connection. Configure a TURN server if behind corporate/CGNAT.");
       }
     };
 
@@ -403,11 +487,12 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     ws.onmessage = async (event) => {
-      const msg = JSON.parse(event.data);
+      const msg = safeJsonParse(event.data);
+      if (!msg || typeof msg.type !== 'string') return;
 
       if (msg.type === 'error') {
-        setStatus(rStatusTag, msg.code, "is-error");
-        showError("Tunnel Error:", msg.message);
+        setStatus(rStatusTag, msg.code || "ERROR", "is-error");
+        showError("Tunnel Error:", msg.message || msg.code);
         return;
       }
 
@@ -417,24 +502,40 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (msg.type === 'peer_left') {
-        setStatus(rStatusTag, "Sender disconnected", "is-error");
+        rTunnelWire.classList.remove("is-live");
+        if (!transferCompleted) {
+          setStatus(rStatusTag, "Sender disconnected", "is-error");
+        }
         return;
       }
 
       if (msg.type === 'signal') {
-        if (msg.signalType === 'offer') {
+        if (msg.signalType === 'offer' && msg.data) {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+          await flushIceCandidates(pc, pendingCandidates);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          ws.send(JSON.stringify({ type: 'signal', signalType: 'answer', data: answer }));
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'signal', signalType: 'answer', data: answer }));
+          }
         } else if (msg.signalType === 'candidate' && msg.data) {
-          await pc.addIceCandidate(new RTCIceCandidate(msg.data));
+          if (pc.remoteDescription) {
+            try { await pc.addIceCandidate(new RTCIceCandidate(msg.data)); } catch (_) {}
+          } else {
+            pendingCandidates.push(msg.data);
+          }
         }
       }
     };
 
     ws.onerror = () => {
-      setStatus(rStatusTag, "Signaling failed", "is-error");
+      setStatus(rStatusTag, "Connection failed", "is-error");
+    };
+
+    ws.onclose = () => {
+      if (!transferCompleted && (!activeDc || activeDc.readyState !== 'open')) {
+        setStatus(rStatusTag, "Signaling disconnected", "is-error");
+      }
     };
   }
 
@@ -444,7 +545,10 @@ document.addEventListener("DOMContentLoaded", () => {
     let expectedChunk = 0;
     let receivedBytes = 0;
     let startTime = 0;
+    let accepted = false;
+    let diskWriter = null;
     const decryptedChunks = [];
+    const hasher = new PeerCrypto.StreamingSha256();
 
     dc.onopen = () => {
       rTunnelWire.classList.add("is-live");
@@ -453,19 +557,40 @@ document.addEventListener("DOMContentLoaded", () => {
 
     dc.onmessage = async (event) => {
       if (typeof event.data === 'string') {
-        const ctrl = JSON.parse(event.data);
+        const ctrl = safeJsonParse(event.data);
+        if (!ctrl || typeof ctrl.type !== 'string') return;
 
         if (ctrl.type === 'meta') {
-          meta = ctrl;
+          if (typeof ctrl.name !== 'string' || !Number.isFinite(ctrl.size) || ctrl.size < 0 || !Number.isInteger(ctrl.totalChunks) || ctrl.totalChunks < 1) {
+            showError("Invalid Metadata:", "Sender sent malformed file metadata.");
+            return;
+          }
+          const cleanName = PeerRTC.sanitizeFilename(ctrl.name);
+          meta = { ...ctrl, name: cleanName };
           sessionPrefix = new Uint8Array(PeerCrypto.base64UrlToBuffer(meta.sessionPrefixB64));
-          rFileName.textContent = meta.name;
+          rFileName.textContent = cleanName;
           rFileSize.textContent = PeerRTC.formatBytes(meta.size);
           rFileBox.classList.remove("hidden");
           btnAcceptDownload.classList.remove("hidden");
           setStatus(rStatusTag, "Ready to receive encrypted stream", "is-connected");
 
-          btnAcceptDownload.onclick = () => {
+          btnAcceptDownload.onclick = async () => {
             btnAcceptDownload.disabled = true;
+            // Use File System Access API for direct-to-disk streaming when available (zero RAM buildup)
+            if (typeof window.showSaveFilePicker === 'function') {
+              try {
+                const handle = await window.showSaveFilePicker({ suggestedName: meta.name });
+                diskWriter = await handle.createWritable();
+              } catch (err) {
+                if (err && err.name === 'AbortError') {
+                  btnAcceptDownload.disabled = false;
+                  return;
+                }
+                diskWriter = null; // Fallback to Blob
+              }
+            }
+
+            accepted = true;
             btnAcceptDownload.textContent = "⏳ Receiving & Decrypting...";
             rProgressWrap.classList.remove("hidden");
             startTime = Date.now();
@@ -475,25 +600,41 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (ctrl.type === 'cancel') {
+          rTunnelWire.classList.remove("is-live");
+          if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
           setStatus(rStatusTag, "Sender cancelled transfer", "is-error");
           return;
         }
 
         if (ctrl.type === 'complete') {
-          const blob = new Blob(decryptedChunks, { type: meta.mime || 'application/octet-stream' });
-          const fullBuf = await blob.arrayBuffer();
-          const computedSha256 = await PeerCrypto.sha256Hex(fullBuf);
+          if (!meta || !accepted) {
+            showError("Protocol Error:", "Unexpected completion before file acceptance.");
+            return;
+          }
+          if (expectedChunk !== meta.totalChunks) {
+            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
+            showError("Incomplete Transfer:", `Expected ${meta.totalChunks} chunks, received ${expectedChunk}.`);
+            return;
+          }
 
+          const computedSha256 = hasher.digestHex();
           if (computedSha256 !== ctrl.sha256) {
+            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
             setStatus(rStatusTag, "SHA-256 Mismatch! File corrupted", "is-error");
             showError("Integrity Check Failed:", "Computed SHA-256 does not match sender checksum.");
             return;
           }
 
-          dc.send(JSON.stringify({ type: 'verified' }));
-          triggerDownload(blob, meta.name);
-          decryptedChunks.length = 0;
+          if (diskWriter) {
+            await diskWriter.close();
+          } else {
+            const blob = new Blob(decryptedChunks, { type: meta.mime || 'application/octet-stream' });
+            triggerDownload(blob, meta.name);
+            decryptedChunks.length = 0;
+          }
 
+          transferCompleted = true;
+          dc.send(JSON.stringify({ type: 'verified' }));
           setStatus(rStatusTag, "Decrypted & SHA-256 Verified", "is-connected");
           rCompleteAlert.classList.remove("hidden");
           btnAcceptDownload.classList.add("hidden");
@@ -503,15 +644,24 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       // Binary encrypted chunk frame
+      if (!meta || !accepted) return;
       try {
         const { chunkIndex, cipherBuffer } = PeerRTC.unpackFrame(event.data);
         if (chunkIndex !== expectedChunk) {
           throw new Error(`Out-of-order chunk: expected ${expectedChunk}, got ${chunkIndex}`);
         }
         const plainBuf = await PeerCrypto.decryptChunk(keyObj, sessionPrefix, chunkIndex, cipherBuffer);
-        decryptedChunks.push(new Uint8Array(plainBuf));
+        const plainBytes = new Uint8Array(plainBuf);
+        hasher.update(plainBytes);
+
+        if (diskWriter) {
+          await diskWriter.write(plainBytes);
+        } else {
+          decryptedChunks.push(plainBytes);
+        }
+
         expectedChunk++;
-        receivedBytes += plainBuf.byteLength;
+        receivedBytes += plainBytes.byteLength;
 
         const pct = meta.size > 0 ? Math.min(100, Math.round((receivedBytes / meta.size) * 100)) : 100;
         const elapsedSec = Math.max(0.001, (Date.now() - startTime) / 1000);
@@ -524,9 +674,10 @@ document.addEventListener("DOMContentLoaded", () => {
         rSpeed.textContent = PeerRTC.formatSpeed(speedBps);
         rEta.textContent = `ETA: ${PeerRTC.formatEta(etaSec)}`;
       } catch (err) {
+        if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
         setStatus(rStatusTag, "Decryption failed!", "is-error");
         showError("Decryption Error:", err.message);
-        dc.send(JSON.stringify({ type: 'cancel' }));
+        try { dc.send(JSON.stringify({ type: 'cancel' })); } catch (_) {}
       }
     };
   }

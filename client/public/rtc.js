@@ -1,19 +1,37 @@
 /**
  * PeerTunnel: WebRTC DataChannel & 64 KB Chunked Streaming Engine
- * Implements backpressure flow control (bufferedAmountLowThreshold) so large files
- * transfer smoothly without crashing browser memory.
  */
 
 const PeerRTC = {
   CHUNK_SIZE: 64 * 1024,          // 64 KB chunks
   MAX_BUFFERED: 256 * 1024,       // Pause sending at 256 KB
   LOW_BUFFERED: 64 * 1024,        // Resume sending at 64 KB
-  ICE_CONFIG: {
+  DEFAULT_ICE_CONFIG: {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' }
     ]
+  },
+
+  async fetchIceConfig() {
+    try {
+      const res = await fetch('/api/v1/ice');
+      if (!res.ok) return this.DEFAULT_ICE_CONFIG;
+      const json = await res.json();
+      if (json.success && json.data && Array.isArray(json.data.iceServers)) {
+        return { iceServers: json.data.iceServers };
+      }
+    } catch (_) {}
+    return this.DEFAULT_ICE_CONFIG;
+  },
+
+  sanitizeFilename(name) {
+    if (typeof name !== 'string' || !name.trim()) return 'peertunnel_file';
+    return name
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+      .replace(/^\.+/, '')
+      .slice(0, 200) || 'peertunnel_file';
   },
 
   formatBytes(bytes) {

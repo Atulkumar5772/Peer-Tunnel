@@ -69,6 +69,29 @@ function createServer(options = {}) {
     });
   }));
 
+  // ICE Servers configuration (STUN + optional TURN from environment)
+  app.get('/api/v1/ice', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ];
+    if (process.env.TURN_URL) {
+      const turnEntry = { urls: process.env.TURN_URL };
+      if (process.env.TURN_USERNAME) turnEntry.username = process.env.TURN_USERNAME;
+      if (process.env.TURN_CREDENTIAL) turnEntry.credential = process.env.TURN_CREDENTIAL;
+      iceServers.push(turnEntry);
+    }
+    res.json({
+      success: true,
+      data: {
+        iceServers,
+        hasTurnFallback: Boolean(process.env.TURN_URL)
+      }
+    });
+  });
+
   // Healthcheck (excluded from rate limiting, no sensitive room counts exposed)
   app.get('/api/v1/health', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -154,6 +177,9 @@ if (require.main === module) {
     console.log(`\nReceived ${signal}. Closing PeerTunnel signaling server...`);
     roomStore.stop();
     wsRateLimiter.stop();
+    for (const client of wss.clients) {
+      try { client.terminate(); } catch (_) {}
+    }
     wss.close();
     httpServer.close(() => {
       console.log("PeerTunnel stopped cleanly.");

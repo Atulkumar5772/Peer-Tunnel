@@ -8,6 +8,7 @@
  */
 
 const { WebSocketServer } = require('ws');
+const RateLimiter = require('./rateLimiter');
 
 const MAX_SIGNAL_PAYLOAD_BYTES = 64 * 1024; // 64 KB
 const ALLOWED_SIGNAL_TYPES = new Set(['offer', 'answer', 'candidate']);
@@ -38,6 +39,23 @@ function sendJson(ws, payload) {
 
 function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
   const allowedOriginsEnv = options.allowedOrigins || [];
+  const createRoomLimiter = options.createRoomLimiter || new RateLimiter(
+    Number(process.env.CREATE_ROOM_LIMIT) || 15,
+    60 * 1000
+  );
+
+  // Actively notify & close peers when a room TTL expires
+  roomStore.onExpire = (room) => {
+    const payload = { type: 'error', code: 'ROOM_EXPIRED', message: 'Tunnel room expired after 10 minutes.' };
+    for (const peer of [room.sender, room.receiver]) {
+      if (peer) {
+        sendJson(peer, payload);
+        peer.roomId = null;
+        try { peer.close(1000, 'Room expired'); } catch (_) {}
+      }
+    }
+  };
+
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_SIGNAL_PAYLOAD_BYTES
@@ -68,6 +86,7 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.clientIp = ip;
       wss.emit('connection', ws, req);
     });
   });
@@ -75,6 +94,8 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
   wss.on('connection', (ws) => {
     ws.roomId = null;
     ws.isAlive = true;
+    ws.msgCount = 0;
+    ws.msgWindowStart = Date.now();
 
     ws.on('pong', () => {
       ws.isAlive = true;
@@ -85,6 +106,18 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
     });
 
     ws.on('message', (raw) => {
+      // Per-socket flood guard: max 120 messages per 10 seconds
+      const now = Date.now();
+      if (now - ws.msgWindowStart > 10000) {
+        ws.msgWindowStart = now;
+        ws.msgCount = 0;
+      }
+      ws.msgCount++;
+      if (ws.msgCount > 120) {
+        sendJson(ws, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Signaling rate limit exceeded.' });
+        return;
+      }
+
       let msg;
       try {
         msg = JSON.parse(raw.toString('utf8'));
@@ -99,6 +132,11 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
       }
 
       if (msg.type === 'create_room') {
+        const ip = ws.clientIp || 'unknown';
+        if (!createRoomLimiter.checkIp(ip).allowed) {
+          sendJson(ws, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many rooms created. Please wait a minute.' });
+          return;
+        }
         if (ws.roomId) {
           roomStore.leaveRoom(ws.roomId, ws);
           ws.roomId = null;
@@ -180,7 +218,10 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
   }, 30000);
   if (heartbeat.unref) heartbeat.unref();
 
-  wss.on('close', () => clearInterval(heartbeat));
+  wss.on('close', () => {
+    clearInterval(heartbeat);
+    createRoomLimiter.stop();
+  });
 
   return wss;
 }

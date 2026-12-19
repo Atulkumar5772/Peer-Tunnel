@@ -204,6 +204,65 @@ async function runTests() {
       // SHA-256 check
       const hash = await PC.sha256Hex(plain);
       assert.strictEqual(hash.length, 64);
+
+      // Incremental StreamingSha256 matches Node crypto across multi-chunk & empty inputs
+      const emptyHasher = new PC.StreamingSha256();
+      assert.strictEqual(emptyHasher.digestHex(), crypto.createHash('sha256').update('').digest('hex'));
+
+      const bigBuf = crypto.randomBytes(150000);
+      const streamHasher = new PC.StreamingSha256();
+      streamHasher.update(bigBuf.subarray(0, 65536));
+      streamHasher.update(bigBuf.subarray(65536, 131072));
+      streamHasher.update(bigBuf.subarray(131072));
+      assert.strictEqual(streamHasher.digestHex(), crypto.createHash('sha256').update(bigBuf).digest('hex'));
+    });
+
+    // 7. GET /api/v1/ice returns STUN configuration
+    await test("GET /api/v1/ice returns valid STUN iceServers config", async () => {
+      const iceRes = await httpGet(port, '/api/v1/ice');
+      assert.strictEqual(iceRes.status, 200);
+      assert.ok(Array.isArray(iceRes.body.data.iceServers));
+      assert.ok(iceRes.body.data.iceServers.length >= 3);
+    });
+
+    // 8. Per-socket create_room rate limit + active RoomStore expiry notification
+    await test("create_room rate limiting blocks room exhaustion & expired rooms notify peers", async () => {
+      // Active expiry notification
+      const expStore = new RoomStore({ roomTtlMs: 30 });
+      let notified = false;
+      const fakeSocket = {
+        readyState: 1,
+        roomId: 'x',
+        send: (msg) => {
+          const parsed = JSON.parse(msg);
+          if (parsed.code === 'ROOM_EXPIRED') notified = true;
+        },
+        close: () => {}
+      };
+      expStore.onExpire = (room) => {
+        if (room.sender) {
+          room.sender.send(JSON.stringify({ type: 'error', code: 'ROOM_EXPIRED' }));
+        }
+      };
+      expStore.createRoom(fakeSocket);
+      await new Promise(r => setTimeout(r, 60));
+      expStore.sweepExpired();
+      assert.strictEqual(notified, true);
+      expStore.stop();
+
+      // create_room rate limit (default 15/min; we already created 1 room earlier, so 16th in window triggers RATE_LIMIT_EXCEEDED)
+      const ws = await connectWs(port);
+      let rateLimited = false;
+      for (let i = 0; i < 20; i++) {
+        ws.send(JSON.stringify({ type: 'create_room' }));
+        const reply = await nextMessage(ws);
+        if (reply.type === 'error' && reply.code === 'RATE_LIMIT_EXCEEDED') {
+          rateLimited = true;
+          break;
+        }
+      }
+      ws.close();
+      assert.strictEqual(rateLimited, true);
     });
   } finally {
     roomStore.stop();
