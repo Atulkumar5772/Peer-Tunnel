@@ -60,6 +60,9 @@ class RoomStore {
 
     if (Date.now() >= room.expiresAt) {
       this.closeRoom(roomId);
+      if (this.onExpire) {
+        this.onExpire(room);
+      }
       return { ok: false, code: "ROOM_EXPIRED", message: "Tunnel room has expired." };
     }
 

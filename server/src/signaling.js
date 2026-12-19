@@ -37,12 +37,35 @@ function sendJson(ws, payload) {
   }
 }
 
+function extractClientIp(req, trustProxy) {
+  if (trustProxy && req.headers['x-forwarded-for']) {
+    const parts = String(req.headers['x-forwarded-for'])
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      // Rightmost IP is appended by the trusted reverse proxy, preventing client-side header spoofing
+      return parts[parts.length - 1];
+    }
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
 function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
   const allowedOriginsEnv = options.allowedOrigins || [];
   const createRoomLimiter = options.createRoomLimiter || new RateLimiter(
     Number(process.env.CREATE_ROOM_LIMIT) || 15,
     60 * 1000
   );
+
+  function leaveCurrentRoom(ws) {
+    if (!ws.roomId) return;
+    const result = roomStore.leaveRoom(ws.roomId, ws);
+    if (result && result.peerToNotify) {
+      sendJson(result.peerToNotify, { type: 'peer_left', role: result.role });
+    }
+    ws.roomId = null;
+  }
 
   // Actively notify & close peers when a room TTL expires
   roomStore.onExpire = (room) => {
@@ -75,9 +98,7 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
       return;
     }
 
-    const ip = (options.trustProxy && req.headers['x-forwarded-for'])
-      ? String(req.headers['x-forwarded-for']).split(',')[0].trim()
-      : (req.socket.remoteAddress || 'unknown');
+    const ip = extractClientIp(req, Boolean(options.trustProxy));
 
     if (wsRateLimiter && !wsRateLimiter.checkIp(ip).allowed) {
       socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
@@ -137,10 +158,7 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
           sendJson(ws, { type: 'error', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many rooms created. Please wait a minute.' });
           return;
         }
-        if (ws.roomId) {
-          roomStore.leaveRoom(ws.roomId, ws);
-          ws.roomId = null;
-        }
+        leaveCurrentRoom(ws);
         const created = roomStore.createRoom(ws);
         if (!created.ok) {
           sendJson(ws, { type: 'error', code: created.code, message: created.message });
@@ -152,10 +170,11 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
       }
 
       if (msg.type === 'join_room') {
-        if (ws.roomId) {
-          roomStore.leaveRoom(ws.roomId, ws);
-          ws.roomId = null;
+        if (typeof msg.roomId !== 'string') {
+          sendJson(ws, { type: 'error', code: 'INVALID_ROOM_ID', message: 'Invalid tunnel room ID.' });
+          return;
         }
+        leaveCurrentRoom(ws);
         const joined = roomStore.joinRoom(msg.roomId, ws);
         if (!joined.ok) {
           sendJson(ws, { type: 'error', code: joined.code, message: joined.message });
@@ -172,8 +191,8 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
           sendJson(ws, { type: 'error', code: 'NOT_IN_ROOM', message: 'Join or create a room before signaling.' });
           return;
         }
-        if (!ALLOWED_SIGNAL_TYPES.has(msg.signalType) || msg.data === undefined) {
-          sendJson(ws, { type: 'error', code: 'INVALID_SIGNAL', message: 'Unsupported WebRTC signal type.' });
+        if (!ALLOWED_SIGNAL_TYPES.has(msg.signalType) || typeof msg.data !== 'object' || msg.data === null) {
+          sendJson(ws, { type: 'error', code: 'INVALID_SIGNAL', message: 'Unsupported or malformed WebRTC signal.' });
           return;
         }
 
@@ -195,13 +214,7 @@ function attachSignaling(server, roomStore, wsRateLimiter, options = {}) {
     });
 
     ws.on('close', () => {
-      if (ws.roomId) {
-        const result = roomStore.leaveRoom(ws.roomId, ws);
-        if (result && result.peerToNotify) {
-          sendJson(result.peerToNotify, { type: 'peer_left', role: result.role });
-        }
-        ws.roomId = null;
-      }
+      leaveCurrentRoom(ws);
     });
   });
 

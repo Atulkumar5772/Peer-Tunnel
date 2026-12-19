@@ -234,6 +234,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const sessionPrefix = PeerCrypto.generateSessionPrefix();
     const totalChunks = Math.max(1, Math.ceil(file.size / PeerRTC.CHUNK_SIZE));
     const iceConfig = await PeerRTC.fetchIceConfig();
+    if (transferCancelled) return;
 
     const ws = new WebSocket(getWsUrl());
     activeWs = ws;
@@ -264,6 +265,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Close any previous WebRTC connection cleanly on receiver reconnect
         closePeerConnection();
         transferCancelled = false;
+        transferCompleted = false;
         senderPendingCandidates = [];
         sTunnelWire.classList.remove("is-live");
         sStepShare.className = "step-item done";
@@ -363,6 +365,14 @@ document.addEventListener("DOMContentLoaded", () => {
         transferCancelled = true;
         sTunnelWire.classList.remove("is-live");
         setStatus(sStatusTag, "Receiver cancelled transfer", "is-error");
+      }
+    };
+
+    dc.onclose = () => {
+      sTunnelWire.classList.remove("is-live");
+      if (!transferCompleted && !transferCancelled) {
+        transferCancelled = true;
+        setStatus(sStatusTag, "Direct P2P connection closed", "is-error");
       }
     };
 
@@ -549,25 +559,68 @@ document.addEventListener("DOMContentLoaded", () => {
     let diskWriter = null;
     const decryptedChunks = [];
     const hasher = new PeerCrypto.StreamingSha256();
+    let msgQueue = Promise.resolve();
 
     dc.onopen = () => {
       rTunnelWire.classList.add("is-live");
       setStatus(rStatusTag, "Direct P2P connected! Reading file info...", "is-connected");
     };
 
-    dc.onmessage = async (event) => {
-      if (typeof event.data === 'string') {
-        const ctrl = safeJsonParse(event.data);
+    dc.onclose = async () => {
+      rTunnelWire.classList.remove("is-live");
+      if (!transferCompleted) {
+        if (diskWriter) {
+          try { await diskWriter.abort(); } catch (_) {}
+          diskWriter = null;
+        }
+        setStatus(rStatusTag, "Direct P2P connection closed", "is-error");
+      }
+    };
+
+    // Serialize all incoming DataChannel messages sequentially to prevent async chunk race conditions
+    dc.onmessage = (event) => {
+      msgQueue = msgQueue
+        .then(() => processChannelMessage(event.data))
+        .catch((err) => {
+          setStatus(rStatusTag, "Transfer error", "is-error");
+          showError("Transfer Error:", err.message || "Unexpected channel error.");
+        });
+    };
+
+    async function processChannelMessage(data) {
+      if (typeof data === 'string') {
+        const ctrl = safeJsonParse(data);
         if (!ctrl || typeof ctrl.type !== 'string') return;
 
         if (ctrl.type === 'meta') {
-          if (typeof ctrl.name !== 'string' || !Number.isFinite(ctrl.size) || ctrl.size < 0 || !Number.isInteger(ctrl.totalChunks) || ctrl.totalChunks < 1) {
-            showError("Invalid Metadata:", "Sender sent malformed file metadata.");
+          if (meta !== null) return; // Ignore duplicate meta frames
+          const expectedTotal = Math.max(1, Math.ceil((ctrl.size || 0) / PeerRTC.CHUNK_SIZE));
+          if (
+            typeof ctrl.name !== 'string' ||
+            !Number.isFinite(ctrl.size) ||
+            ctrl.size < 0 ||
+            !Number.isInteger(ctrl.totalChunks) ||
+            ctrl.totalChunks !== expectedTotal
+          ) {
+            showError("Invalid Metadata:", "Sender sent malformed or inconsistent file metadata.");
             return;
           }
+
+          let parsedPrefix;
+          try {
+            parsedPrefix = new Uint8Array(PeerCrypto.base64UrlToBuffer(ctrl.sessionPrefixB64));
+          } catch (_) {
+            showError("Invalid Metadata:", "Malformed session IV prefix.");
+            return;
+          }
+          if (parsedPrefix.byteLength !== 4) {
+            showError("Invalid Metadata:", "Invalid session IV prefix length.");
+            return;
+          }
+
           const cleanName = PeerRTC.sanitizeFilename(ctrl.name);
           meta = { ...ctrl, name: cleanName };
-          sessionPrefix = new Uint8Array(PeerCrypto.base64UrlToBuffer(meta.sessionPrefixB64));
+          sessionPrefix = parsedPrefix;
           rFileName.textContent = cleanName;
           rFileSize.textContent = PeerRTC.formatBytes(meta.size);
           rFileBox.classList.remove("hidden");
@@ -646,7 +699,7 @@ document.addEventListener("DOMContentLoaded", () => {
       // Binary encrypted chunk frame
       if (!meta || !accepted) return;
       try {
-        const { chunkIndex, cipherBuffer } = PeerRTC.unpackFrame(event.data);
+        const { chunkIndex, cipherBuffer } = PeerRTC.unpackFrame(data);
         if (chunkIndex !== expectedChunk) {
           throw new Error(`Out-of-order chunk: expected ${expectedChunk}, got ${chunkIndex}`);
         }
@@ -674,12 +727,12 @@ document.addEventListener("DOMContentLoaded", () => {
         rSpeed.textContent = PeerRTC.formatSpeed(speedBps);
         rEta.textContent = `ETA: ${PeerRTC.formatEta(etaSec)}`;
       } catch (err) {
-        if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
+        if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} diskWriter = null; }
         setStatus(rStatusTag, "Decryption failed!", "is-error");
         showError("Decryption Error:", err.message);
         try { dc.send(JSON.stringify({ type: 'cancel' })); } catch (_) {}
       }
-    };
+    }
   }
 
   function triggerDownload(blob, filename) {

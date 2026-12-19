@@ -10,6 +10,7 @@ const { attachSignaling } = require('./signaling');
 
 function createServer(options = {}) {
   const app = express();
+  app.disable('x-powered-by');
   const isTrustProxy = options.trustProxy ?? (process.env.TRUST_PROXY === 'true' || process.env.RENDER === 'true');
   const useHttpsHeaders = options.forceHttps ?? (process.env.FORCE_HTTPS === 'true' || process.env.RENDER === 'true');
   const allowedOriginsEnv = (process.env.ALLOWED_ORIGINS || '')
@@ -140,6 +141,7 @@ function createServer(options = {}) {
   });
 
   const httpServer = http.createServer(app);
+  httpServer.requestTimeout = 30000;
   const roomStore = options.roomStore || new RoomStore();
   const wsRateLimiter = options.wsRateLimiter || new RateLimiter(60, 60 * 1000);
   const wss = attachSignaling(httpServer, roomStore, wsRateLimiter, {

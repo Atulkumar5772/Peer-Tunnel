@@ -28,10 +28,19 @@ const PeerRTC = {
 
   sanitizeFilename(name) {
     if (typeof name !== 'string' || !name.trim()) return 'peertunnel_file';
-    return name
+    let clean = name
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
       .replace(/^\.+/, '')
-      .slice(0, 200) || 'peertunnel_file';
+      .replace(/[. ]+$/, '')
+      .trim()
+      .slice(0, 200);
+    if (!clean) return 'peertunnel_file';
+
+    const baseName = clean.split('.')[0];
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(baseName)) {
+      clean = `_${clean}`;
+    }
+    return clean;
   },
 
   formatBytes(bytes) {
@@ -56,6 +65,9 @@ const PeerRTC = {
   },
 
   packFrame(chunkIndex, encryptedBuffer) {
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 0xFFFFFFFF) {
+      throw new RangeError("chunkIndex out of uint32 bounds.");
+    }
     const frame = new Uint8Array(4 + encryptedBuffer.byteLength);
     const view = new DataView(frame.buffer);
     view.setUint32(0, chunkIndex >>> 0, false);

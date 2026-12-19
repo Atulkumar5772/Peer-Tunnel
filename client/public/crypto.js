@@ -23,6 +23,8 @@ class StreamingSha256 {
     this.bufLen = 0;
     this.bytesHashed = 0;
     this.w = new Uint32Array(64);
+    this.finalized = false;
+    this.cachedDigest = null;
   }
 
   _compress(block, offset) {
@@ -61,6 +63,9 @@ class StreamingSha256 {
   }
 
   update(input) {
+    if (this.finalized) {
+      throw new Error("Cannot update StreamingSha256 after digestHex() has been called.");
+    }
     const data = input instanceof Uint8Array ? input : new Uint8Array(input);
     let pos = 0;
     this.bytesHashed += data.length;
@@ -89,6 +94,10 @@ class StreamingSha256 {
   }
 
   digestHex() {
+    if (this.finalized) {
+      return this.cachedDigest;
+    }
+
     const bitLen = this.bytesHashed * 8;
     const padLen = this.bufLen < 56 ? (56 - this.bufLen) : (120 - this.bufLen);
     const tail = new Uint8Array(padLen + 8);
@@ -104,10 +113,12 @@ class StreamingSha256 {
     const savedBytes = this.bytesHashed;
     this.update(tail);
     this.bytesHashed = savedBytes;
+    this.finalized = true;
 
-    return Array.from(this.h)
+    this.cachedDigest = Array.from(this.h)
       .map(v => v.toString(16).padStart(8, '0'))
       .join('');
+    return this.cachedDigest;
   }
 }
 

@@ -214,18 +214,51 @@ async function runTests() {
       streamHasher.update(bigBuf.subarray(0, 65536));
       streamHasher.update(bigBuf.subarray(65536, 131072));
       streamHasher.update(bigBuf.subarray(131072));
-      assert.strictEqual(streamHasher.digestHex(), crypto.createHash('sha256').update(bigBuf).digest('hex'));
+      const expectedHex = crypto.createHash('sha256').update(bigBuf).digest('hex');
+      assert.strictEqual(streamHasher.digestHex(), expectedHex);
+      // Idempotent second digestHex() call + update-after-digest guard
+      assert.strictEqual(streamHasher.digestHex(), expectedHex);
+      assert.throws(() => streamHasher.update(new Uint8Array([1])));
+
+      // PeerRTC sanitizeFilename & packFrame bounds
+      const rtcCode = fs.readFileSync(path.join(__dirname, '..', 'client', 'public', 'rtc.js'), 'utf8');
+      const rtcCtx = {};
+      vm.runInNewContext(rtcCode + ';globalThis.PR=PeerRTC;', rtcCtx);
+      assert.strictEqual(rtcCtx.PR.sanitizeFilename('CON.txt'), '_CON.txt');
+      assert.strictEqual(rtcCtx.PR.sanitizeFilename('report.pdf...  '), 'report.pdf');
+      assert.throws(() => rtcCtx.PR.packFrame(-1, new ArrayBuffer(16)), /chunkIndex out of uint32 bounds/);
     });
 
-    // 7. GET /api/v1/ice returns STUN configuration
-    await test("GET /api/v1/ice returns valid STUN iceServers config", async () => {
+    // 7. GET /api/v1/ice returns STUN configuration + X-Powered-By disabled
+    await test("GET /api/v1/ice returns STUN config & X-Powered-By is disabled", async () => {
       const iceRes = await httpGet(port, '/api/v1/ice');
       assert.strictEqual(iceRes.status, 200);
+      assert.strictEqual(iceRes.headers['x-powered-by'], undefined);
       assert.ok(Array.isArray(iceRes.body.data.iceServers));
       assert.ok(iceRes.body.data.iceServers.length >= 3);
     });
 
-    // 8. Per-socket create_room rate limit + active RoomStore expiry notification
+    // 8. Room switch notifies old peer with peer_left
+    await test("Switching rooms via create_room notifies previous peer with peer_left", async () => {
+      const sender = await connectWs(port);
+      sender.send(JSON.stringify({ type: 'create_room' }));
+      const created = await nextMessage(sender);
+
+      const receiver = await connectWs(port);
+      const joinAck = nextMessage(sender);
+      receiver.send(JSON.stringify({ type: 'join_room', roomId: created.roomId }));
+      await nextMessage(receiver);
+      await joinAck;
+
+      const leftPromise = nextMessage(receiver);
+      sender.send(JSON.stringify({ type: 'create_room' }));
+      const leftMsg = await leftPromise;
+      assert.strictEqual(leftMsg.type, 'peer_left');
+      sender.close();
+      receiver.close();
+    });
+
+    // 9. Per-socket create_room rate limit + active RoomStore expiry notification
     await test("create_room rate limiting blocks room exhaustion & expired rooms notify peers", async () => {
       // Active expiry notification
       const expStore = new RoomStore({ roomTtlMs: 30 });
