@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 380" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07090f"/>
+      <stop offset="55%" stop-color="#0c1424"/>
+      <stop offset="100%" stop-color="#060911"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#06b6d4" stroke-opacity="0.06" stroke-width="0.8"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10b981"/>
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: 'Segoe UI', -apple-system, system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; }
+  </style>
+
+  <rect x="6" y="6" width="808" height="368" rx="16" fill="url(#bg)" stroke="#06b6d4" stroke-opacity="0.35" stroke-width="1.5"/>
+  <rect x="8" y="8" width="804" height="364" rx="14" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <rect x="18" y="18" width="784" height="40" rx="8" fill="#090e1a" stroke="#1e293b"/>
+  <circle cx="36" cy="38" r="5" fill="#06b6d4"/>
+  <text x="52" y="42" class="sans" font-size="13" font-weight="800" fill="#ffffff">PEERTUNNEL</text>
+  <text x="152" y="42" class="mono" font-size="10.5" fill="#38bdf8">| ZERO-KNOWLEDGE WEBRTC P2P FILE TRANSFER</text>
+  <rect x="615" y="27" width="174" height="22" rx="11" fill="#042f2e" stroke="#14b8a6"/>
+  <text x="628" y="41" class="mono" font-size="9" font-weight="700" fill="#2dd4bf">0 BYTES ON SERVER</text>
+
+  <!-- Sender Card -->
+  <rect x="26" y="76" width="235" height="205" rx="10" fill="#0a1222" stroke="#0284c7"/>
+  <rect x="26" y="76" width="235" height="30" rx="10" fill="#0c2444"/>
+  <text x="40" y="96" class="sans" font-size="11" font-weight="800" fill="#38bdf8">1. SENDER (ALICE)</text>
+  <text x="40" y="128" class="mono" font-size="9.5" fill="#f8fafc">File: backup_archive.zip</text>
+  <text x="40" y="148" class="mono" font-size="8.5" fill="#94a3b8">• 256-bit AES-GCM Key (Local)</text>
+  <text x="40" y="166" class="mono" font-size="8.5" fill="#94a3b8">• 64 KB Streaming Chunks</text>
+  <text x="40" y="184" class="mono" font-size="8.5" fill="#94a3b8">• Counter-IV + Chunk AAD</text>
+  <text x="40" y="202" class="mono" font-size="8.5" fill="#94a3b8">• Backpressure Flow Control</text>
+  <rect x="40" y="220" width="207" height="44" rx="6" fill="#031b30" stroke="#06b6d4" stroke-opacity="0.5"/>
+  <text x="50" y="238" class="mono" font-size="8.5" font-weight="700" fill="#22d3ee">SHA-256 Computed Locally</text>
+  <text x="50" y="254" class="mono" font-size="8" fill="#a5f3fc">Key stays in URL #fragment</text>
+
+  <!-- Signaling Server Top Center -->
+  <rect x="292" y="76" width="236" height="92" rx="10" fill="#0e1420" stroke="#475569"/>
+  <text x="310" y="98" class="sans" font-size="10.5" font-weight="800" fill="#cbd5e1">2. SIGNALING SERVER (WS)</text>
+  <text x="310" y="118" class="mono" font-size="8.5" fill="#94a3b8">• Relays SDP + ICE only (64KB max)</text>
+  <text x="310" y="135" class="mono" font-size="8.5" fill="#94a3b8">• Strict 2-Peer Lock (ROOM_FULL)</text>
+  <text x="310" y="152" class="mono" font-size="8.5" fill="#fca5a5">• 0 File Bytes Ever Touch Server</text>
+
+  <!-- Signaling Arrows -->
+  <path d="M 261 122 L 288 122" stroke="#475569" stroke-width="1.5" stroke-dasharray="3,2"/>
+  <path d="M 528 122 L 555 122" stroke="#475569" stroke-width="1.5" stroke-dasharray="3,2"/>
+
+  <!-- Direct P2P Tunnel Bottom Center -->
+  <rect x="292" y="192" width="236" height="89" rx="10" fill="#031e19" stroke="#10b981" stroke-width="1.5"/>
+  <text x="310" y="216" class="sans" font-size="10.5" font-weight="800" fill="#34d399">⚡ DIRECT P2P TUNNEL</text>
+  <text x="310" y="236" class="mono" font-size="8.5" fill="#a7f3d0">WebRTC RTCDataChannel</text>
+  <text x="310" y="253" class="mono" font-size="8.5" fill="#6ee7b7">DTLS + AES-GCM-256 Stream</text>
+  <text x="310" y="269" class="mono" font-size="8" fill="#34d399">Browser-to-Browser (No Cloud Hop)</text>
+
+  <!-- Direct P2P Arrows -->
+  <path d="M 261 238 L 287 238" stroke="#10b981" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M 528 238 L 554 238" stroke="#10b981" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Receiver Card -->
+  <rect x="559" y="76" width="235" height="205" rx="10" fill="#0a1222" stroke="#8b5cf6"/>
+  <rect x="559" y="76" width="235" height="30" rx="10" fill="#2e1065"/>
+  <text x="573" y="96" class="sans" font-size="11" font-weight="800" fill="#c4b5fd">3. RECEIVER (BOB)</text>
+  <text x="573" y="128" class="mono" font-size="9.5" fill="#f8fafc">Extracts &amp; Scrubs #Key</text>
+  <text x="573" y="148" class="mono" font-size="8.5" fill="#94a3b8">• Verifies Chunk Order (AAD)</text>
+  <text x="573" y="166" class="mono" font-size="8.5" fill="#94a3b8">• Decrypts 64 KB Chunks</text>
+  <text x="573" y="184" class="mono" font-size="8.5" fill="#94a3b8">• Live MB/s Speed &amp; ETA</text>
+  <text x="573" y="202" class="mono" font-size="8.5" fill="#94a3b8">• Instant Browser Download</text>
+  <rect x="573" y="220" width="207" height="44" rx="6" fill="#022c22" stroke="#10b981" stroke-opacity="0.6"/>
+  <text x="583" y="238" class="mono" font-size="8.5" font-weight="700" fill="#34d399">✅ SHA-256 Match Verified</text>
+  <text x="583" y="254" class="mono" font-size="8" fill="#a7f3d0">100% Intact &amp; Zero Trace</text>
+
+  <!-- Bottom URL Proof -->
+  <rect x="26" y="298" width="768" height="54" rx="8" fill="#050811" stroke="#1e293b"/>
+  <text x="42" y="320" class="mono" font-size="10.5" fill="#94a3b8">
+    https://peertunnel.app/r/<tspan fill="#38bdf8">f3a9c120-...</tspan><tspan fill="#ef4444" font-weight="700">#</tspan><tspan fill="#10b981" font-weight="700">K8f9a2b7c4d1e... (256-bit Key Never Sent to Server)</tspan>
+  </text>
+  <text x="42" y="339" class="mono" font-size="8.5" fill="#64748b">RFC 3986 Anchor Isolation • CSWSH Origin Guard • Bounded Room TTL • 6/6 Security Tests Passing</text>
+</svg>
