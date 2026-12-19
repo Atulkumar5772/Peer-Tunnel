@@ -16,7 +16,7 @@
         <span>Direct WebRTC P2P &bull; 0 Server Storage</span>
       </div>
       <h1 class="title">PeerTunnel</h1>
-      <p class="subtitle">Direct browser-to-browser encrypted file streaming. Zero cloud uploads. Verified SHA-256 integrity.</p>
+      <p class="subtitle">Send files directly between browsers with end-to-end AES-256 encryption. Zero cloud uploads.</p>
     </header>
 
     <!-- GLOBAL ERROR BANNER -->
@@ -27,33 +27,54 @@
 
     <!-- VIEW 1: SENDER FILE PICKER -->
     <section id="sender-pick-view" class="card" aria-label="Select File to Send">
+      <div class="steps-bar">
+        <div class="step-item active">1. Pick File</div>
+        <div class="step-item">2. Share Link</div>
+        <div class="step-item">3. Direct P2P</div>
+      </div>
+
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Click or drag a file to send">
         <div class="drop-icon">📡</div>
         <div class="drop-title">Drop a file here or click to browse</div>
-        <div class="drop-sub">Streams directly to your peer in 64 KB AES-GCM-256 encrypted chunks</div>
+        <div class="drop-sub">Streams directly to your receiver in encrypted 64 KB chunks</div>
       </div>
       <input id="file-input" class="file-input-hidden" type="file">
 
       <div class="pills-row">
-        <span class="pill">🔒 AES-GCM-256 + Unique Chunk IV</span>
-        <span class="pill">⚡ 64 KB Streaming + Backpressure</span>
-        <span class="pill">✅ End-to-End SHA-256 Verify</span>
+        <span class="pill">🔒 AES-GCM-256</span>
+        <span class="pill">⚡ 64 KB Backpressure Stream</span>
+        <span class="pill">✅ SHA-256 Verified</span>
       </div>
     </section>
 
     <!-- VIEW 2: SENDER ACTIVE TUNNEL -->
     <section id="sender-active-view" class="card hidden" aria-label="Active Sender Tunnel">
-      <div class="file-meta-box">
-        <div id="s-file-name" class="file-name">file.bin</div>
-        <div id="s-file-size" class="file-size">0 MB</div>
+      <div class="steps-bar">
+        <div class="step-item done">1. File Ready</div>
+        <div id="s-step-share" class="step-item active">2. Share Link</div>
+        <div id="s-step-transfer" class="step-item">3. Direct P2P</div>
       </div>
 
-      <span class="label">Share This One-Time Tunnel Link (Key Isolated in #)</span>
+      <div class="file-meta-box">
+        <div class="file-icon-badge">📦</div>
+        <div class="file-meta-info">
+          <div id="s-file-name" class="file-name">file.bin</div>
+          <div id="s-file-size" class="file-size">0 MB</div>
+        </div>
+      </div>
+
+      <div class="tunnel-bridge">
+        <span class="peer-node">💻 You</span>
+        <div id="s-tunnel-wire" class="tunnel-wire"></div>
+        <span class="peer-node">📱 Receiver</span>
+      </div>
+
+      <span class="label">Share This Link (Encryption Key Stays Private in #)</span>
       <div id="share-link" class="link-box" tabindex="0"></div>
 
       <div class="status-box">
-        <span>Tunnel State:</span>
-        <span id="s-status-tag" class="status-tag">Waiting for peer...</span>
+        <span>Status:</span>
+        <span id="s-status-tag" class="status-tag">Waiting for receiver...</span>
       </div>
 
       <div id="s-progress-wrap" class="progress-wrap hidden">
@@ -61,6 +82,7 @@
           <div id="s-progress-fill" class="progress-fill"></div>
         </div>
         <div class="telemetry-row">
+          <span id="s-bytes">0 B / 0 B</span>
           <span id="s-pct">0%</span>
           <span id="s-speed">0.00 MB/s</span>
           <span id="s-eta">ETA: --</span>
@@ -69,23 +91,32 @@
 
       <div id="s-complete-alert" class="alert alert-success hidden">
         <strong>✅ Transfer Complete &amp; Verified!</strong>
-        <p>Your peer decrypted the file and verified the SHA-256 checksum.</p>
+        <p>Receiver decrypted the file and confirmed the SHA-256 checksum matches.</p>
       </div>
 
-      <button id="btn-copy-link" class="btn btn-primary" type="button">📋 Copy Tunnel Link</button>
-      <button id="btn-sender-cancel" class="btn btn-danger" type="button">✖ Close Tunnel &amp; Reset</button>
+      <button id="btn-copy-link" class="btn btn-primary" type="button">📋 Copy Share Link</button>
+      <button id="btn-sender-cancel" class="btn btn-danger" type="button">✖ Cancel Transfer</button>
     </section>
 
     <!-- VIEW 3: RECEIVER TUNNEL -->
     <section id="receiver-view" class="card hidden" aria-label="Receive Encrypted File">
+      <div class="tunnel-bridge">
+        <span class="peer-node">💻 Sender</span>
+        <div id="r-tunnel-wire" class="tunnel-wire"></div>
+        <span class="peer-node">📱 You</span>
+      </div>
+
       <div class="status-box">
-        <span>Tunnel State:</span>
-        <span id="r-status-tag" class="status-tag">Connecting to peer...</span>
+        <span>Status:</span>
+        <span id="r-status-tag" class="status-tag">Connecting to sender...</span>
       </div>
 
       <div id="r-file-box" class="file-meta-box hidden">
-        <div id="r-file-name" class="file-name">incoming_file</div>
-        <div id="r-file-size" class="file-size">0 MB</div>
+        <div class="file-icon-badge">📄</div>
+        <div class="file-meta-info">
+          <div id="r-file-name" class="file-name">incoming_file</div>
+          <div id="r-file-size" class="file-size">0 MB</div>
+        </div>
       </div>
 
       <div id="r-progress-wrap" class="progress-wrap hidden">
@@ -93,6 +124,7 @@
           <div id="r-progress-fill" class="progress-fill"></div>
         </div>
         <div class="telemetry-row">
+          <span id="r-bytes">0 B / 0 B</span>
           <span id="r-pct">0%</span>
           <span id="r-speed">0.00 MB/s</span>
           <span id="r-eta">ETA: --</span>
@@ -104,8 +136,8 @@
         <p>Zero bytes of this file were ever stored on any server.</p>
       </div>
 
-      <button id="btn-accept-download" class="btn btn-success hidden" type="button">⬇️ Accept &amp; Decrypt File</button>
-      <a href="/" class="btn btn-secondary">Send a File Yourself</a>
+      <button id="btn-accept-download" class="btn btn-success hidden" type="button">⬇️ Accept &amp; Download File</button>
+      <a href="/" class="btn btn-secondary">📤 Send Another File</a>
     </section>
 
     <footer class="footer">

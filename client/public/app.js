@@ -22,20 +22,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const sStatusTag = document.getElementById("s-status-tag");
   const sProgressWrap = document.getElementById("s-progress-wrap");
   const sProgressFill = document.getElementById("s-progress-fill");
+  const sBytes = document.getElementById("s-bytes");
   const sPct = document.getElementById("s-pct");
   const sSpeed = document.getElementById("s-speed");
   const sEta = document.getElementById("s-eta");
   const sCompleteAlert = document.getElementById("s-complete-alert");
+  const sTunnelWire = document.getElementById("s-tunnel-wire");
+  const sStepShare = document.getElementById("s-step-share");
+  const sStepTransfer = document.getElementById("s-step-transfer");
   const btnCopyLink = document.getElementById("btn-copy-link");
   const btnSenderCancel = document.getElementById("btn-sender-cancel");
 
   // Receiver elements
   const rStatusTag = document.getElementById("r-status-tag");
+  const rTunnelWire = document.getElementById("r-tunnel-wire");
   const rFileBox = document.getElementById("r-file-box");
   const rFileName = document.getElementById("r-file-name");
   const rFileSize = document.getElementById("r-file-size");
   const rProgressWrap = document.getElementById("r-progress-wrap");
   const rProgressFill = document.getElementById("r-progress-fill");
+  const rBytes = document.getElementById("r-bytes");
   const rPct = document.getElementById("r-pct");
   const rSpeed = document.getElementById("r-speed");
   const rEta = document.getElementById("r-eta");
@@ -145,7 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(shareLink.textContent);
         btnCopyLink.textContent = "✅ Link Copied!";
-        setTimeout(() => { btnCopyLink.textContent = "📋 Copy Tunnel Link"; }, 2200);
+        setTimeout(() => { btnCopyLink.textContent = "📋 Copy Share Link"; }, 2200);
       }
     } catch (_) {
       btnCopyLink.textContent = "Select & Copy Manually (Ctrl+C)";
@@ -161,6 +167,12 @@ document.addEventListener("DOMContentLoaded", () => {
     senderPickView.classList.remove("hidden");
     sProgressWrap.classList.add("hidden");
     sCompleteAlert.classList.add("hidden");
+    sTunnelWire.classList.remove("is-live");
+    sStepShare.className = "step-item active";
+    sStepTransfer.className = "step-item";
+    btnSenderCancel.className = "btn btn-danger";
+    btnSenderCancel.textContent = "✖ Cancel Transfer";
+    btnCopyLink.classList.remove("hidden");
     fileInput.value = '';
     hideError();
   };
@@ -171,17 +183,24 @@ document.addEventListener("DOMContentLoaded", () => {
     transferCancelled = false;
 
     sFileName.textContent = file.name;
-    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Computing SHA-256...`;
+    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Preparing SHA-256...`;
     sProgressFill.style.width = '0%';
+    sBytes.textContent = `0 B / ${PeerRTC.formatBytes(file.size)}`;
     sPct.textContent = '0%';
     sSpeed.textContent = '0.00 MB/s';
     sEta.textContent = 'ETA: --';
     sProgressWrap.classList.add("hidden");
     sCompleteAlert.classList.add("hidden");
+    sTunnelWire.classList.remove("is-live");
+    sStepShare.className = "step-item active";
+    sStepTransfer.className = "step-item";
+    btnSenderCancel.className = "btn btn-danger";
+    btnSenderCancel.textContent = "✖ Cancel Transfer";
+    btnCopyLink.classList.remove("hidden");
 
     senderPickView.classList.add("hidden");
     senderActiveView.classList.remove("hidden");
-    setStatus(sStatusTag, "Creating encrypted tunnel...");
+    setStatus(sStatusTag, "Creating encrypted link...");
 
     const { keyObj, keyBase64Url } = await PeerCrypto.generateKey();
     const sessionPrefix = PeerCrypto.generateSessionPrefix();
@@ -211,12 +230,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (msg.type === 'room_created') {
         const url = `${window.location.origin}/r/${msg.roomId}#${keyBase64Url}`;
         shareLink.textContent = url;
-        setStatus(sStatusTag, "Waiting for receiver to open link...");
+        setStatus(sStatusTag, "Waiting for receiver to open your link...");
         return;
       }
 
       if (msg.type === 'peer_joined') {
-        setStatus(sStatusTag, "Peer joined! Establishing P2P tunnel...");
+        sStepShare.className = "step-item done";
+        sStepTransfer.className = "step-item active";
+        setStatus(sStatusTag, "Receiver joined! Connecting directly...");
         await initSenderWebRTC(ws, file, keyObj, sessionPrefix, totalChunks, fileSha256);
         return;
       }
@@ -263,7 +284,8 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     dc.onopen = () => {
-      setStatus(sStatusTag, "P2P Tunnel Connected! Waiting for receiver...", "is-connected");
+      sTunnelWire.classList.add("is-live");
+      setStatus(sStatusTag, "Direct P2P ready! Waiting for receiver to accept...", "is-connected");
       dc.send(JSON.stringify({
         type: 'meta',
         name: file.name,
@@ -281,8 +303,12 @@ document.addEventListener("DOMContentLoaded", () => {
       if (ctrl.type === 'ready') {
         await streamEncryptedFile(dc, file, keyObj, sessionPrefix, totalChunks, fileSha256);
       } else if (ctrl.type === 'verified') {
+        sStepTransfer.className = "step-item done";
         setStatus(sStatusTag, "Transfer Verified & Complete", "is-connected");
         sCompleteAlert.classList.remove("hidden");
+        btnCopyLink.classList.add("hidden");
+        btnSenderCancel.className = "btn btn-primary";
+        btnSenderCancel.textContent = "📤 Send Another File";
       } else if (ctrl.type === 'cancel') {
         transferCancelled = true;
         setStatus(sStatusTag, "Receiver cancelled transfer", "is-error");
@@ -295,7 +321,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function streamEncryptedFile(dc, file, keyObj, sessionPrefix, totalChunks, fileSha256) {
-    setStatus(sStatusTag, "Streaming AES-GCM-256 chunks...", "is-connected");
+    setStatus(sStatusTag, "Encrypting & sending directly...", "is-connected");
     sProgressWrap.classList.remove("hidden");
 
     const startTime = Date.now();
@@ -331,6 +357,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const etaSec = speedBps > 0 ? (file.size - offset) / speedBps : 0;
 
       sProgressFill.style.width = `${pct}%`;
+      sBytes.textContent = `${PeerRTC.formatBytes(offset)} / ${PeerRTC.formatBytes(file.size)}`;
       sPct.textContent = `${pct}%`;
       sSpeed.textContent = PeerRTC.formatSpeed(speedBps);
       sEta.textContent = `ETA: ${PeerRTC.formatEta(etaSec)}`;
@@ -385,7 +412,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (msg.type === 'room_joined') {
-        setStatus(rStatusTag, "Joined room. Handshaking P2P...");
+        setStatus(rStatusTag, "Connected to room. Linking directly to sender...");
         return;
       }
 
@@ -420,7 +447,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const decryptedChunks = [];
 
     dc.onopen = () => {
-      setStatus(rStatusTag, "P2P Tunnel Connected! Reading file info...", "is-connected");
+      rTunnelWire.classList.add("is-live");
+      setStatus(rStatusTag, "Direct P2P connected! Reading file info...", "is-connected");
     };
 
     dc.onmessage = async (event) => {
@@ -491,6 +519,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const etaSec = speedBps > 0 ? (meta.size - receivedBytes) / speedBps : 0;
 
         rProgressFill.style.width = `${pct}%`;
+        rBytes.textContent = `${PeerRTC.formatBytes(receivedBytes)} / ${PeerRTC.formatBytes(meta.size)}`;
         rPct.textContent = `${pct}%`;
         rSpeed.textContent = PeerRTC.formatSpeed(speedBps);
         rEta.textContent = `ETA: ${PeerRTC.formatEta(etaSec)}`;
