@@ -664,15 +664,20 @@ document.addEventListener("DOMContentLoaded", () => {
             showError("Protocol Error:", "Unexpected completion before file acceptance.");
             return;
           }
-          if (expectedChunk !== meta.totalChunks) {
-            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
-            showError("Incomplete Transfer:", `Expected ${meta.totalChunks} chunks, received ${expectedChunk}.`);
+          if (expectedChunk !== meta.totalChunks || receivedBytes !== meta.size) {
+            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} diskWriter = null; }
+            decryptedChunks.length = 0;
+            showError(
+              "Incomplete Transfer:",
+              `Expected ${meta.totalChunks} chunks (${meta.size} bytes), received ${expectedChunk} (${receivedBytes} bytes).`
+            );
             return;
           }
 
           const computedSha256 = hasher.digestHex();
           if (computedSha256 !== ctrl.sha256) {
-            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
+            if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} diskWriter = null; }
+            decryptedChunks.length = 0;
             setStatus(rStatusTag, "SHA-256 Mismatch! File corrupted", "is-error");
             showError("Integrity Check Failed:", "Computed SHA-256 does not match sender checksum.");
             return;
