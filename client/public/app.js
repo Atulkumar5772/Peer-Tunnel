@@ -23,6 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const sFileName = document.getElementById("s-file-name");
   const sFileSize = document.getElementById("s-file-size");
   const shareLink = document.getElementById("share-link");
+  const linkCopiedBadge = document.getElementById("link-copied-badge");
   const sStatusTag = document.getElementById("s-status-tag");
   const sProgressWrap = document.getElementById("s-progress-wrap");
   const sProgressFill = document.getElementById("s-progress-fill");
@@ -51,6 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const rEta = document.getElementById("r-eta");
   const rCompleteAlert = document.getElementById("r-complete-alert");
   const btnAcceptDownload = document.getElementById("btn-accept-download");
+  const btnReceiverCancel = document.getElementById("btn-receiver-cancel");
 
   let activeWs = null;
   let activePc = null;
@@ -71,6 +73,19 @@ document.addEventListener("DOMContentLoaded", () => {
   function setStatus(el, text, mode = '') {
     el.textContent = text;
     el.className = mode ? `status-tag ${mode}` : 'status-tag';
+  }
+
+  function friendlyErrorStatus(code) {
+    const map = {
+      ROOM_FULL: "Tunnel is full",
+      ROOM_EXPIRED: "Link expired",
+      ROOM_NOT_FOUND: "Tunnel not found",
+      RATE_LIMIT: "Too many attempts — please wait",
+      SERVER_CAPACITY: "Server is busy — try again soon",
+      INVALID_ROOM_ID: "Invalid share link",
+      BAD_PAYLOAD: "Connection error"
+    };
+    return map[code] || "Connection error";
   }
 
   function safeJsonParse(raw) {
@@ -116,7 +131,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (!PeerCrypto.isSupported()) {
-    showError("Secure Context Required:", "PeerTunnel requires HTTPS or localhost for WebCrypto AES-GCM-256.");
+    showError("Secure Connection Required:", "PeerTunnel needs a secure HTTPS connection (or localhost) to encrypt your files.");
     return;
   }
 
@@ -136,7 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!UUID_V4_REGEX.test(roomId) || !PeerCrypto.isValidKey(hashKey)) {
       setStatus(rStatusTag, "Invalid or incomplete link", "is-error");
-      showError("Invalid Link:", "The room ID or #decryption-key is missing or corrupted.");
+      showError("Invalid Link:", "This share link is incomplete or corrupted. Ask the sender for a fresh link.");
       return;
     }
 
@@ -172,15 +187,34 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  btnCopyLink.onclick = async () => {
+  let copyFeedbackTimer = null;
+
+  async function copyShareLink() {
+    if (!shareLink.textContent) return;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(shareLink.textContent);
         btnCopyLink.textContent = "✅ Link Copied!";
-        setTimeout(() => { btnCopyLink.textContent = "📋 Copy Share Link"; }, 2200);
+        shareLink.classList.add("is-copied");
+        if (linkCopiedBadge) linkCopiedBadge.classList.remove("hidden");
+        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+        copyFeedbackTimer = setTimeout(() => {
+          btnCopyLink.textContent = "📋 Copy Share Link";
+          shareLink.classList.remove("is-copied");
+          if (linkCopiedBadge) linkCopiedBadge.classList.add("hidden");
+        }, 2200);
       }
     } catch (_) {
       btnCopyLink.textContent = "Select & Copy Manually (Ctrl+C)";
+    }
+  }
+
+  btnCopyLink.onclick = copyShareLink;
+  shareLink.onclick = copyShareLink;
+  shareLink.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      copyShareLink();
     }
   };
 
@@ -211,7 +245,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const cleanName = PeerRTC.sanitizeFilename(file.name);
     sFileName.textContent = cleanName;
-    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Streamed AES-GCM-256 + SHA-256`;
+    sFileSize.textContent = `${PeerRTC.formatBytes(file.size)} • Ready to send`;
     sProgressFill.style.width = '0%';
     sBytes.textContent = `0 B / ${PeerRTC.formatBytes(file.size)}`;
     sPct.textContent = '0%';
@@ -249,8 +283,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!msg || typeof msg.type !== 'string') return;
 
       if (msg.type === 'error') {
-        showError("Connection Error:", msg.message || msg.code);
-        setStatus(sStatusTag, msg.code || "ERROR", "is-error");
+        showError("Connection Error:", msg.message || friendlyErrorStatus(msg.code));
+        setStatus(sStatusTag, friendlyErrorStatus(msg.code), "is-error");
         return;
       }
 
@@ -328,14 +362,14 @@ document.addEventListener("DOMContentLoaded", () => {
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === 'failed') {
         sTunnelWire.classList.remove("is-live");
-        setStatus(sStatusTag, "Direct P2P blocked by firewall/NAT", "is-error");
-        showError("P2P Connection Failed:", "Strict NAT or firewall blocked direct peer connection. Configure a TURN server if behind corporate/CGNAT.");
+        setStatus(sStatusTag, "Connection blocked", "is-error");
+        showError("Direct Connection Failed:", "Your network or firewall blocked a direct device-to-device connection. Try switching networks (for example, mobile data or another Wi-Fi).");
       }
     };
 
     dc.onopen = () => {
       sTunnelWire.classList.add("is-live");
-      setStatus(sStatusTag, "Direct P2P ready! Waiting for receiver to accept...", "is-connected");
+      setStatus(sStatusTag, "Connected! Waiting for receiver to accept...", "is-connected");
       dc.send(JSON.stringify({
         type: 'meta',
         name: cleanName,
@@ -356,7 +390,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } else if (ctrl.type === 'verified') {
         transferCompleted = true;
         sStepTransfer.className = "step-item done";
-        setStatus(sStatusTag, "Transfer Verified & Complete", "is-connected");
+        setStatus(sStatusTag, "Transfer Complete & Verified", "is-connected");
         sCompleteAlert.classList.remove("hidden");
         btnCopyLink.classList.add("hidden");
         btnSenderCancel.className = "btn btn-primary";
@@ -480,8 +514,8 @@ document.addEventListener("DOMContentLoaded", () => {
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === 'failed') {
         rTunnelWire.classList.remove("is-live");
-        setStatus(rStatusTag, "Direct P2P blocked by firewall/NAT", "is-error");
-        showError("P2P Connection Failed:", "Strict NAT or firewall blocked direct peer connection. Configure a TURN server if behind corporate/CGNAT.");
+        setStatus(rStatusTag, "Connection blocked", "is-error");
+        showError("Direct Connection Failed:", "Your network or firewall blocked a direct device-to-device connection. Try switching networks (for example, mobile data or another Wi-Fi).");
       }
     };
 
@@ -501,8 +535,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!msg || typeof msg.type !== 'string') return;
 
       if (msg.type === 'error') {
-        setStatus(rStatusTag, msg.code || "ERROR", "is-error");
-        showError("Tunnel Error:", msg.message || msg.code);
+        setStatus(rStatusTag, friendlyErrorStatus(msg.code), "is-error");
+        showError("Tunnel Error:", msg.message || friendlyErrorStatus(msg.code));
         return;
       }
 
@@ -563,7 +597,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     dc.onopen = () => {
       rTunnelWire.classList.add("is-live");
-      setStatus(rStatusTag, "Direct P2P connected! Reading file info...", "is-connected");
+      setStatus(rStatusTag, "Connected! Reading file info...", "is-connected");
     };
 
     dc.onclose = async () => {
@@ -573,7 +607,10 @@ document.addEventListener("DOMContentLoaded", () => {
           try { await diskWriter.abort(); } catch (_) {}
           diskWriter = null;
         }
-        setStatus(rStatusTag, "Direct P2P connection closed", "is-error");
+        if (btnReceiverCancel) btnReceiverCancel.classList.add("hidden");
+        if (!transferCancelled) {
+          setStatus(rStatusTag, "Direct connection closed", "is-error");
+        }
       }
     };
 
@@ -645,16 +682,37 @@ document.addEventListener("DOMContentLoaded", () => {
 
             accepted = true;
             btnAcceptDownload.textContent = "⏳ Receiving & Decrypting...";
+            if (btnReceiverCancel) btnReceiverCancel.classList.remove("hidden");
             rProgressWrap.classList.remove("hidden");
             startTime = Date.now();
             dc.send(JSON.stringify({ type: 'ready' }));
           };
+
+          if (btnReceiverCancel) {
+            btnReceiverCancel.onclick = async () => {
+              transferCancelled = true;
+              if (activeDc && activeDc.readyState === 'open') {
+                try { activeDc.send(JSON.stringify({ type: 'cancel' })); } catch (_) {}
+              }
+              if (diskWriter) {
+                try { await diskWriter.abort(); } catch (_) {}
+                diskWriter = null;
+              }
+              decryptedChunks.length = 0;
+              cleanupConnections();
+              rTunnelWire.classList.remove("is-live");
+              btnReceiverCancel.classList.add("hidden");
+              btnAcceptDownload.classList.add("hidden");
+              setStatus(rStatusTag, "Transfer cancelled", "is-error");
+            };
+          }
           return;
         }
 
         if (ctrl.type === 'cancel') {
           rTunnelWire.classList.remove("is-live");
-          if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} }
+          if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} diskWriter = null; }
+          if (btnReceiverCancel) btnReceiverCancel.classList.add("hidden");
           setStatus(rStatusTag, "Sender cancelled transfer", "is-error");
           return;
         }
@@ -678,8 +736,9 @@ document.addEventListener("DOMContentLoaded", () => {
           if (computedSha256 !== ctrl.sha256) {
             if (diskWriter) { try { await diskWriter.abort(); } catch (_) {} diskWriter = null; }
             decryptedChunks.length = 0;
-            setStatus(rStatusTag, "SHA-256 Mismatch! File corrupted", "is-error");
-            showError("Integrity Check Failed:", "Computed SHA-256 does not match sender checksum.");
+            if (btnReceiverCancel) btnReceiverCancel.classList.add("hidden");
+            setStatus(rStatusTag, "File check failed — file may be corrupted", "is-error");
+            showError("Integrity Check Failed:", "The downloaded file did not match the sender's verification check.");
             return;
           }
 
@@ -693,9 +752,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
           transferCompleted = true;
           dc.send(JSON.stringify({ type: 'verified' }));
-          setStatus(rStatusTag, "Decrypted & SHA-256 Verified", "is-connected");
+          setStatus(rStatusTag, "Downloaded & Verified", "is-connected");
           rCompleteAlert.classList.remove("hidden");
           btnAcceptDownload.classList.add("hidden");
+          if (btnReceiverCancel) btnReceiverCancel.classList.add("hidden");
           return;
         }
         return;

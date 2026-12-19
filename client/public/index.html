@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="PeerTunnel — Zero-Knowledge Browser-to-Browser Encrypted File Transfer via WebRTC & WebCrypto AES-GCM-256.">
-  <title>PeerTunnel — Zero-Knowledge P2P File Transfer</title>
+  <meta name="description" content="PeerTunnel — Send files directly between devices with end-to-end encryption. Zero server storage.">
+  <title>PeerTunnel — Direct Encrypted File Sharing</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,10 +13,10 @@
     <header class="header">
       <div class="badge">
         <span class="pulse-dot"></span>
-        <span>Direct WebRTC P2P &bull; 0 Server Storage</span>
+        <span>Direct Browser-to-Browser &bull; No Server Storage</span>
       </div>
       <h1 class="title">PeerTunnel</h1>
-      <p class="subtitle">Send files directly between browsers with end-to-end AES-256 encryption. Zero cloud uploads.</p>
+      <p class="subtitle">Send files directly to another device with end-to-end encryption. Nothing is ever uploaded to a server.</p>
     </header>
 
     <!-- GLOBAL ERROR BANNER -->
@@ -30,20 +30,20 @@
       <div class="steps-bar">
         <div class="step-item active">1. Pick File</div>
         <div class="step-item">2. Share Link</div>
-        <div class="step-item">3. Direct P2P</div>
+        <div class="step-item">3. Direct Transfer</div>
       </div>
 
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Click or drag a file to send">
         <div class="drop-icon">📡</div>
         <div class="drop-title">Drop a file here or click to browse</div>
-        <div class="drop-sub">Streams directly to your receiver in encrypted 64 KB chunks</div>
+        <div class="drop-sub">Files stream directly to your recipient &mdash; no size limits from cloud storage</div>
       </div>
       <input id="file-input" class="file-input-hidden" type="file">
 
       <div class="pills-row">
-        <span class="pill">🔒 AES-GCM-256</span>
-        <span class="pill">⚡ 64 KB Backpressure Stream</span>
-        <span class="pill">✅ SHA-256 Verified</span>
+        <span class="pill">🔒 End-to-End Encrypted</span>
+        <span class="pill">⚡ Direct Fast Transfer</span>
+        <span class="pill">✅ Integrity Verified</span>
       </div>
     </section>
 
@@ -52,7 +52,7 @@
       <div class="steps-bar">
         <div class="step-item done">1. File Ready</div>
         <div id="s-step-share" class="step-item active">2. Share Link</div>
-        <div id="s-step-transfer" class="step-item">3. Direct P2P</div>
+        <div id="s-step-transfer" class="step-item">3. Direct Transfer</div>
       </div>
 
       <div class="file-meta-box">
@@ -69,8 +69,11 @@
         <span class="peer-node">📱 Receiver</span>
       </div>
 
-      <span class="label">Share This Link (Encryption Key Stays Private in #)</span>
-      <div id="share-link" class="link-box" tabindex="0"></div>
+      <div class="label-row">
+        <span class="label">Share This Private Link (Only the receiver can unlock the file)</span>
+        <span id="link-copied-badge" class="copied-badge hidden" aria-live="polite">Copied!</span>
+      </div>
+      <div id="share-link" class="link-box" tabindex="0" role="button" aria-label="Click to copy private share link"></div>
 
       <div class="status-box">
         <span>Status:</span>
@@ -91,7 +94,7 @@
 
       <div id="s-complete-alert" class="alert alert-success hidden">
         <strong>✅ Transfer Complete &amp; Verified!</strong>
-        <p>Receiver decrypted the file and confirmed the SHA-256 checksum matches.</p>
+        <p>Receiver decrypted the file and confirmed it matches byte-for-byte.</p>
       </div>
 
       <button id="btn-copy-link" class="btn btn-primary" type="button">📋 Copy Share Link</button>
@@ -132,16 +135,17 @@
       </div>
 
       <div id="r-complete-alert" class="alert alert-success hidden">
-        <strong>✅ File Downloaded &amp; SHA-256 Verified!</strong>
-        <p>Zero bytes of this file were ever stored on any server.</p>
+        <strong>✅ File Downloaded &amp; Verified!</strong>
+        <p>This file was transferred directly without ever touching a server.</p>
       </div>
 
       <button id="btn-accept-download" class="btn btn-success hidden" type="button">⬇️ Accept &amp; Download File</button>
+      <button id="btn-receiver-cancel" class="btn btn-danger hidden" type="button">✖ Cancel Transfer</button>
       <a href="/" class="btn btn-secondary">📤 Send Another File</a>
     </section>
 
     <footer class="footer">
-      PeerTunnel &bull; WebRTC DataChannels + WebCrypto AES-GCM-256 &bull; RFC 3986 Anchor Key Isolation
+      PeerTunnel &bull; Direct Encrypted File Sharing &bull; Zero Cloud Storage
     </footer>
   </main>
 
