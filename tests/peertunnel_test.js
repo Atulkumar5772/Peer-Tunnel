@@ -170,10 +170,16 @@ async function runTests() {
     // 6. PeerCrypto AES-GCM-256 + Counter-IV + AAD Chunk Reorder/Tamper Detection + SHA-256
     await test("PeerCrypto AES-GCM-256 Counter-IV + AAD rejects chunk tampering/reordering", async () => {
       const code = fs.readFileSync(path.join(__dirname, '..', 'client', 'public', 'crypto.js'), 'utf8');
+      // Use host-realm typed-array constructors so Node 20's WebCrypto realm
+      // checks accept buffers created by the vm-loaded client code.
       const ctx = {
         window: { crypto: crypto.webcrypto },
         TextEncoder,
         TextDecoder,
+        Uint8Array,
+        Uint32Array,
+        DataView,
+        ArrayBuffer,
         btoa: s => Buffer.from(s, 'binary').toString('base64'),
         atob: s => Buffer.from(s, 'base64').toString('binary')
       };
