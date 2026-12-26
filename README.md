@@ -13,7 +13,7 @@
 
 <br>
 
-<img src="assets/demo.gif" alt="PeerTunnel demo — pick a file, share an encrypted link, stream directly peer-to-peer, verified on both ends" width="100%"/>
+<img src="assets/demo.gif" alt="PeerTunnel demo - pick a file, share an encrypted link, stream directly peer-to-peer, verified on both ends" width="100%"/>
 
 *Captured from a real local transfer between two Chrome tabs: a 6 MB file streamed in 64 KB AES-GCM-256 chunks with zero server storage.*
 
@@ -28,7 +28,7 @@ Under the hood, PeerTunnel pairs a hardened WebSocket signaling relay (`SDP` + `
 
 ## 🚀 Run Locally in 30 Seconds
 
-### Option A — Docker (one command)
+### Option A - Docker (one command)
 
 ```bash
 git clone https://github.com/Atulkumar5772/Peer-Tunnel.git
@@ -38,7 +38,7 @@ docker compose up --build
 
 Open **`http://localhost:5000`** in two browser tabs: pick a file in tab 1, copy the private link, open it in tab 2, click **Accept & Download**. The container runs as non-root with a read-only root filesystem and `no-new-privileges`.
 
-### Option B — Node.js 20+ (no Docker)
+### Option B - Node.js 20+ (no Docker)
 
 ```bash
 git clone https://github.com/Atulkumar5772/Peer-Tunnel.git
@@ -49,9 +49,9 @@ npm start
 
 Open **`http://localhost:5000`** in two browser tabs. No account, no API keys, no cloud upload.
 
-> WebCrypto and WebRTC need a secure context. `localhost` is exempt; for transfers across devices, serve the app over HTTPS (any TLS-terminating proxy or platform works — see the configuration table below).
+> WebCrypto and WebRTC need a secure context. `localhost` is exempt; for transfers across devices, serve the app over HTTPS (any TLS-terminating proxy or platform works - see the configuration table below).
 
-<img src="assets/screenshot.png" alt="PeerTunnel home screen — drop a file to start an encrypted peer-to-peer transfer" width="100%"/>
+<img src="assets/screenshot.png" alt="PeerTunnel home screen - drop a file to start an encrypted peer-to-peer transfer" width="100%"/>
 
 ---
 
@@ -155,7 +155,7 @@ sequenceDiagram
 | `PORT` | `5000` | HTTP & WebSocket server port |
 | `TRUST_PROXY` | `false` *(auto `true` if `RENDER=true`)* | Enables `trust proxy` and extracts rightmost `X-Forwarded-For` IP |
 | `FORCE_HTTPS` | `false` *(auto `true` if `RENDER=true`)* | Enables `Strict-Transport-Security` (HSTS) and CSP `upgrade-insecure-requests` |
-| `ALLOWED_ORIGINS` | *(empty — same-host only)* | Comma-separated origin allowlist for CORS and WebSocket `Origin` validation |
+| `ALLOWED_ORIGINS` | *(empty - same-host only)* | Comma-separated origin allowlist for CORS and WebSocket `Origin` validation |
 | `MAX_ROOMS` | `5000` | Maximum concurrent active 2-peer rooms in `RoomStore` |
 | `CREATE_ROOM_LIMIT` | `15` | Max `create_room` requests per IP per 60-second window |
 | `TURN_URL` | *(unset)* | Optional TURN relay URL returned by `GET /api/v1/ice` (see [TURN guide](docs/TURN.md)) |
@@ -178,10 +178,10 @@ Full threat model, scope boundaries and a self-hoster hardening checklist live i
 * **Both Peers Online:** Because nothing is stored on a server, the Sender tab must remain open until the Receiver finishes downloading and verifying the file.
 * **Browser Disk-Streaming Support:** Chromium-based browsers stream directly to disk via `showSaveFilePicker`; browsers without File System Access API (such as Firefox and Safari) fall back to an in-memory `Blob` download, which is not ideal for very large files.
 * **No Resume on Disconnect:** If either peer loses its connection mid-transfer, the transfer must be restarted from the beginning.
-* **One File per Tunnel:** Files are sent one at a time — folders, multi-select and queued transfers are not supported yet.
+* **One File per Tunnel:** Files are sent one at a time - folders, multi-select and queued transfers are not supported yet.
 * **In-Memory Single-Instance Rooms:** Rooms live in one process's RAM. Restarting the server drops active rooms, and running multiple instances requires sticky routing plus shared room state, which is not implemented.
 * **Possession of the Link Is the Capability:** Anyone who gets the full share link before the room expires can join and download. There are no accounts or extra authentication by design.
-* **No Hosted Demo Link:** This repository does not ship a public hosted instance (free-tier containers sleep and need a keep-alive cron). Run it locally in 30 seconds with Docker, or deploy your own copy — the included Render blueprint is optional.
+* **No hosted instance:** run it locally in 30 seconds with Docker, or deploy your own copy (the included Render blueprint is optional).
 
 ---
 
@@ -210,9 +210,9 @@ npm run verify                    # lint + coverage + Playwright E2E
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) has three independent jobs on Node 20:
 
-1. **`lint-and-unit`** — `npm run lint`, then `npm run test:coverage` (16 tests), uploads the coverage report as an artifact.
-2. **`e2e`** — installs Playwright Chromium, boots the real signaling server, runs the 3 browser tests, uploads traces/reports on failure.
-3. **`docker`** — builds the production image, starts it with a read-only root filesystem and `no-new-privileges`, then checks health, CSP/nosniff headers and the ICE endpoint.
+1. **`lint-and-unit`** - `npm run lint`, then `npm run test:coverage` (16 tests), uploads the coverage report as an artifact.
+2. **`e2e`** - installs Playwright Chromium, boots the real signaling server, runs the 3 browser tests, uploads traces/reports on failure.
+3. **`docker`** - builds the production image, starts it with a read-only root filesystem and `no-new-privileges`, then checks health, CSP/nosniff headers and the ICE endpoint.
 
 ---
 
@@ -222,7 +222,7 @@ npm run verify                    # lint + coverage + Playwright E2E
 docker compose up --build   # http://localhost:5000, read-only rootfs, non-root user
 ```
 
-The `Dockerfile` uses a two-stage `node:20-alpine` build, installs only production server dependencies (`npm ci --omit=dev`), runs as the unprivileged `node` user, and ships a `HEALTHCHECK` against `/api/v1/health`. `render.yaml` is an optional blueprint if you want to deploy your own instance; set `ALLOWED_ORIGINS` to your public origin and add `TURN_*` variables if your users are behind strict NAT (see [docs/TURN.md](docs/TURN.md)). No hosted demo is linked here on purpose — see the limitations above.
+The `Dockerfile` uses a two-stage `node:20-alpine` build, installs only production server dependencies (`npm ci --omit=dev`), runs as the unprivileged `node` user, and ships a `HEALTHCHECK` against `/api/v1/health`. `render.yaml` is an optional blueprint if you want to deploy your own instance; set `ALLOWED_ORIGINS` to your public origin and add `TURN_*` variables if your users are behind strict NAT (see [docs/TURN.md](docs/TURN.md)).
 
 ---
 
@@ -251,21 +251,16 @@ TURN only relays DTLS-encrypted WebRTC packets, so the relay operator never sees
 ## 🤝 Contributing, Security & License
 
 - **Contributing:** development setup, the `npm run verify` workflow, coding guidelines and demo-asset notes are in [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Security:** do not open public issues for exploitable bugs — follow [SECURITY.md](SECURITY.md).
+- **Security:** do not open public issues for exploitable bugs - follow [SECURITY.md](SECURITY.md).
 - **Release history:** see [CHANGELOG.md](CHANGELOG.md) (`v1.0.0`, 2026-12-26).
 - **License:** [MIT](LICENSE).
 
 ---
 
-## 👨‍💻 Author
-
 <div align="center">
 
-### Atul Kumar
-**Computer Science Student @ PIET Jaipur (2024–2028) • Red Hat Intern • Salesforce Developer**
+**Atul Kumar** - CS student at PIET Jaipur, Red Hat intern, Salesforce developer.
 
-[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Atulkumar5772)
-&nbsp;
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/atul-kumar-454b34380/)
+[GitHub](https://github.com/Atulkumar5772) · [LinkedIn](https://www.linkedin.com/in/atul-kumar-454b34380/)
 
 </div>
