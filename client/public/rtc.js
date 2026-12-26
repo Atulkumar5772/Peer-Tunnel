@@ -29,6 +29,7 @@ const PeerRTC = {
   sanitizeFilename(name) {
     if (typeof name !== 'string' || !name.trim()) return 'peertunnel_file';
     let clean = name
+      // eslint-disable-next-line no-control-regex -- intentionally strip ASCII control characters (0x00-0x1F)
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
       .replace(/^\.+/, '')
       .replace(/[. ]+$/, '')

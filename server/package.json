@@ -3,6 +3,17 @@
   "version": "1.0.0",
   "description": "PeerTunnel — Zero-Knowledge WebRTC P2P Encrypted File Transfer Signaling Server",
   "main": "src/server.js",
+  "license": "MIT",
+  "author": "Atul Kumar",
+  "homepage": "https://github.com/Atulkumar5772/Peer-Tunnel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Atulkumar5772/Peer-Tunnel.git",
+    "directory": "server"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.js",
     "test": "node ../tests/peertunnel_test.js"

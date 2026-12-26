@@ -1,0 +1,42 @@
+{
+  "name": "peertunnel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PeerTunnel — Zero-Knowledge WebRTC P2P Encrypted File Transfer",
+  "license": "MIT",
+  "author": "Atul Kumar",
+  "homepage": "https://github.com/Atulkumar5772/Peer-Tunnel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Atulkumar5772/Peer-Tunnel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Atulkumar5772/Peer-Tunnel/issues"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "node server/src/server.js",
+    "test": "node tests/peertunnel_test.js && node tests/server_edge_test.js",
+    "test:unit": "node tests/peertunnel_test.js && node tests/server_edge_test.js",
+    "test:coverage": "c8 --reporter=text --reporter=text-summary --reporter=lcov node tests/peertunnel_test.js && c8 --reporter=text --reporter=text-summary --reporter=lcov node tests/server_edge_test.js",
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "verify": "npm run lint && npm run test:coverage && npm run test:e2e"
+  },
+  "c8": {
+    "include": [
+      "server/src/**/*.js"
+    ],
+    "all": true,
+    "temp-directory": "coverage/.tmp"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "c8": "^12.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
+  }
+}

@@ -50,7 +50,7 @@ function createServer(options = {}) {
     const origin = req.header('Origin');
     if (!origin) return callback(null, { origin: false });
 
-    let isAllowed = false;
+    let isAllowed;
     if (allowedOriginsEnv.length > 0) {
       isAllowed = allowedOriginsEnv.includes(origin);
     } else {

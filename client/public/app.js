@@ -305,7 +305,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sStepShare.className = "step-item done";
         sStepTransfer.className = "step-item active";
         setStatus(sStatusTag, "Receiver joined! Connecting directly...");
-        await initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks, senderPendingCandidates);
+        await initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks);
         return;
       }
 
@@ -344,7 +344,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
-  async function initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks, pendingCandidates) {
+  async function initSenderWebRTC(ws, iceConfig, file, cleanName, keyObj, sessionPrefix, totalChunks) {
     const pc = new RTCPeerConnection(iceConfig);
     activePc = pc;
 

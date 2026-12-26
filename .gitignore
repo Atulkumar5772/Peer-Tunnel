@@ -7,3 +7,10 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Test, coverage & Playwright artifacts
+coverage/
+playwright-report/
+blob-report/
+test-results/
+playwright/.cache/
